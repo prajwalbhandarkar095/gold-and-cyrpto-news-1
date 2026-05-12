@@ -180,6 +180,26 @@ export default function App() {
 
     const fetchEconomicNews = async () => {
       try {
+        // Try public backend first, fallback to direct feed
+        let newsData: EconomicNewsItem[] = [];
+        
+        try {
+          const backendResponse = await fetch(
+            'https://psychic-tribble-4jqx976pq69w277w6-8000.app.github.dev/news',
+            { mode: 'cors' }
+          );
+          if (backendResponse.ok) {
+            const backendData = await backendResponse.json();
+            newsData = backendData || [];
+            setEconomicNews(newsData.slice(0, 6));
+            setEconomicNewsLoading(false);
+            return;
+          }
+        } catch (backendError) {
+          // Backend not available, fall back to direct feed
+          console.log('Backend unavailable, using direct feed');
+        }
+
         const response = await fetch(ECONOMIC_NEWS_FEED);
         if (!response.ok) {
           throw new Error(`Economic news error ${response.status}`);
