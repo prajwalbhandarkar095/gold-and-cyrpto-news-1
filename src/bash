@@ -1,3 +1,18 @@
 npm install
 npm install framer-motion
 npm install lucide-react
+
+# Backend Setup (Python FastAPI)
+# Run from project root before starting backend:
+cd backend
+chmod +x setup.sh
+./setup.sh
+source venv/bin/activate
+
+# Install FastAPI dependencies
+pip install fastapi uvicorn requests beautifulsoup4 python-dotenv pydantic
+
+# Start FastAPI backend (in separate terminal):
+chmod +x start.sh
+./start.sh
+# Or run: uvicorn src.server:app --reload --host 0.0.0.0 --port 8000
