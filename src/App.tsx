@@ -185,7 +185,7 @@ export default function App() {
         
         try {
           const backendResponse = await fetch(
-            'https://psychic-tribble-4jqx976pq69w277w6-8000.app.github.dev/news',
+            'https://macropulse-backend-ucb7.onrender.com/news',
             { mode: 'cors' }
           );
           if (backendResponse.ok) {
