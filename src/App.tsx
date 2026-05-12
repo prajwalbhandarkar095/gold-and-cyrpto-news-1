@@ -190,7 +190,9 @@ export default function App() {
           );
           if (backendResponse.ok) {
             const backendData = await backendResponse.json();
-            newsData = backendData || [];
+            newsData = Array.isArray(backendData)
+              ? backendData
+              : backendData.news || [];
             setEconomicNews(newsData.slice(0, 6));
             setEconomicNewsLoading(false);
             return;
