@@ -1,4 +1,83 @@
+import { useEffect, useState } from 'react';
+
+declare global {
+  interface Window {
+    TradingView?: any;
+  }
+}
+
+const GOLDAPI_KEY = 'goldapi-0d70641eaf4a0eaf55d7a6ce0ce6721e-io';
+const GOLDAPI_URL = 'https://www.goldapi.io/api/XAU/USD';
+const ECONOMIC_NEWS_FEED = 'https://nfs.faireconomy.media/ff_calendar_thisweek.csv';
+
+type EconomicNewsItem = {
+  title: string;
+  country: string;
+  date: string;
+  time: string;
+  impact: string;
+  forecast: string;
+  previous: string;
+  url: string;
+};
+
+const loadTradingViewScript = (): Promise<void> => {
+  return new Promise((resolve, reject) => {
+    if (window.TradingView) {
+      resolve();
+      return;
+    }
+
+    const existingScript = document.getElementById('tradingview-tv-script');
+    if (existingScript) {
+      existingScript.addEventListener('load', () => resolve());
+      existingScript.addEventListener('error', () => reject(new Error('TradingView script failed to load')));
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.id = 'tradingview-tv-script';
+    script.type = 'text/javascript';
+    script.src = 'https://s3.tradingview.com/tv.js';
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('TradingView script failed to load'));
+    document.body.appendChild(script);
+  });
+};
+
+const createTradingViewWidget = (containerId: string, symbol: string) => {
+  if (!window.TradingView || !window.TradingView.widget) return;
+
+  new window.TradingView.widget({
+    width: '100%',
+    height: '100%',
+    symbol,
+    interval: 'D',
+    timezone: 'Etc/UTC',
+    theme: 'dark',
+    style: '1',
+    locale: 'en',
+    toolbar_bg: '#0d1724',
+    enable_publishing: false,
+    allow_symbol_change: false,
+    hide_side_toolbar: false,
+    container_id: containerId
+  });
+};
+
 export default function App() {
+  const [goldTicker, setGoldTicker] = useState({
+    price: '$2,345.20',
+    change: '+1.23%',
+    loading: true,
+    error: ''
+  });
+
+  const [economicNews, setEconomicNews] = useState<EconomicNewsItem[]>([]);
+  const [economicNewsLoading, setEconomicNewsLoading] = useState(true);
+  const [economicNewsError, setEconomicNewsError] = useState('');
+
   const news = [
     {
       title: 'US CPI Data Comes Higher Than Expected',
@@ -26,11 +105,129 @@ export default function App() {
     }
   ];
 
+  useEffect(() => {
+    const fetchGoldPrice = async () => {
+      try {
+        const response = await fetch(GOLDAPI_URL, {
+          headers: {
+            'x-access-token': GOLDAPI_KEY,
+            'Content-Type': 'application/json'
+          }
+        });
+
+        if (!response.ok) {
+          throw new Error(`Gold API error ${response.status}`);
+        }
+
+        const data = await response.json();
+        const rawPrice = data.price ?? data.ask ?? data.bid;
+        const formattedPrice = rawPrice
+          ? `$${Number(rawPrice).toLocaleString('en-US', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2
+            })}`
+          : '$2,345.20';
+
+        const percentageChange = data.changesPercentage ?? data.change;
+        const formattedChange = typeof percentageChange === 'number'
+          ? `${percentageChange >= 0 ? '+' : ''}${Number(percentageChange).toFixed(2)}%`
+          : '+1.23%';
+
+        setGoldTicker({
+          price: formattedPrice,
+          change: formattedChange,
+          loading: false,
+          error: ''
+        });
+      } catch (error) {
+        setGoldTicker((current) => ({
+          ...current,
+          loading: false,
+          error: 'Unable to load live gold price'
+        }));
+      }
+    };
+
+    fetchGoldPrice();
+  }, []);
+
+  useEffect(() => {
+    const parseCsvRow = (row: string) => {
+      const values: string[] = [];
+      let current = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < row.length; i += 1) {
+        const char = row[i];
+
+        if (char === '"') {
+          inQuotes = !inQuotes;
+          continue;
+        }
+
+        if (char === ',' && !inQuotes) {
+          values.push(current.trim());
+          current = '';
+          continue;
+        }
+
+        current += char;
+      }
+
+      values.push(current.trim());
+      return values;
+    };
+
+    const fetchEconomicNews = async () => {
+      try {
+        const response = await fetch(ECONOMIC_NEWS_FEED);
+        if (!response.ok) {
+          throw new Error(`Economic news error ${response.status}`);
+        }
+
+        const csv = await response.text();
+        const [header, ...rows] = csv.trim().split('\n');
+        const parsed = rows.map((row) => {
+          const [Title, Country, Date, Time, Impact, Forecast, Previous, URL] = parseCsvRow(row);
+          return {
+            title: Title,
+            country: Country,
+            date: Date,
+            time: Time,
+            impact: Impact,
+            forecast: Forecast,
+            previous: Previous,
+            url: URL
+          } as EconomicNewsItem;
+        });
+
+        setEconomicNews(parsed.slice(0, 6));
+        setEconomicNewsLoading(false);
+      } catch (error) {
+        setEconomicNewsError('Unable to load Live Economic News');
+        setEconomicNewsLoading(false);
+      }
+    };
+
+    fetchEconomicNews();
+  }, []);
+
+  useEffect(() => {
+    loadTradingViewScript()
+      .then(() => {
+        createTradingViewWidget('tradingview-gold', 'OANDA:XAUUSD');
+        createTradingViewWidget('tradingview-btc', 'BINANCE:BTCUSDT');
+      })
+      .catch(() => {
+        // TradingView widget failed to load; placeholder remains visible.
+      });
+  }, []);
+
   const markets = [
     {
       name: 'Gold',
-      price: '$2345.20',
-      change: '+1.23%'
+      price: goldTicker.price,
+      change: goldTicker.change
     },
     {
       name: 'BTC',
@@ -226,6 +423,77 @@ export default function App() {
 
       </section>
 
+      {/* LIVE ECONOMIC NEWS */}
+      <section className="max-w-7xl mx-auto px-6 py-24">
+
+        <div className="flex items-center justify-between mb-12 flex-wrap gap-5">
+
+          <div>
+            <h2 className="text-5xl font-black">
+              Live Economic News
+            </h2>
+
+            <p className="text-zinc-500 mt-4 text-xl">
+              Forex Factory calendar events sourced from a live economic feed
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 bg-yellow-500/10 border border-yellow-500/20 px-5 py-3 rounded-full">
+            <div className="w-3 h-3 bg-yellow-400 rounded-full animate-pulse" />
+            <p className="text-yellow-400 font-semibold">Feed Updated Weekly</p>
+          </div>
+
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-6">
+          {economicNewsLoading ? (
+            <div className="lg:col-span-3 bg-zinc-950 border border-zinc-800 rounded-[32px] p-10 text-center">
+              <p className="text-2xl font-bold text-yellow-400">Loading live economic news...</p>
+            </div>
+          ) : economicNewsError ? (
+            <div className="lg:col-span-3 bg-zinc-950 border border-zinc-800 rounded-[32px] p-10 text-center">
+              <p className="text-2xl font-bold text-red-500">{economicNewsError}</p>
+            </div>
+          ) : economicNews.length === 0 ? (
+            <div className="lg:col-span-3 bg-zinc-950 border border-zinc-800 rounded-[32px] p-10 text-center">
+              <p className="text-2xl font-bold text-zinc-400">No live economic events available.</p>
+            </div>
+          ) : (
+            economicNews.map((event, index) => (
+              <a
+                key={index}
+                href={event.url}
+                target="_blank"
+                rel="noreferrer"
+                className="bg-zinc-950 border border-zinc-800 rounded-[32px] p-8 hover:border-yellow-400 transition-all hover:-translate-y-1"
+              >
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="text-zinc-400 text-sm uppercase tracking-[0.2em]">
+                      {event.country}
+                    </p>
+                    <h3 className="text-2xl font-black mt-3">
+                      {event.title}
+                    </h3>
+                  </div>
+
+                  <span className={`px-4 py-2 rounded-full text-sm font-semibold ${event.impact === 'High' ? 'bg-red-500/10 text-red-400 border border-red-500/20' : event.impact === 'Medium' ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20' : 'bg-zinc-800 text-zinc-300 border border-zinc-700'}`}>
+                    {event.impact}
+                  </span>
+                </div>
+
+                <div className="mt-6 text-zinc-500 text-sm space-y-3">
+                  <p><span className="text-zinc-300">Date:</span> {event.date} {event.time}</p>
+                  <p><span className="text-zinc-300">Forecast:</span> {event.forecast || 'N/A'}</p>
+                  <p><span className="text-zinc-300">Previous:</span> {event.previous || 'N/A'}</p>
+                </div>
+              </a>
+            ))
+          )}
+        </div>
+
+      </section>
+
       {/* LIVE CHARTS */}
       <section className="max-w-7xl mx-auto px-6 py-24">
 
@@ -261,16 +529,7 @@ export default function App() {
 
             </div>
 
-            <div className="h-[400px] rounded-3xl bg-black border border-zinc-800 flex items-center justify-center">
-              <div className="text-center">
-                <p className="text-3xl font-black text-yellow-400">
-                  GOLD LIVE CHART
-                </p>
-                <p className="text-zinc-500 mt-4 text-lg">
-                  TradingView Widget Integration Area
-                </p>
-              </div>
-            </div>
+            <div id="tradingview-gold" className="h-[400px] rounded-3xl bg-black border border-zinc-800 overflow-hidden" />
 
           </div>
 
@@ -294,16 +553,7 @@ export default function App() {
 
             </div>
 
-            <div className="h-[400px] rounded-3xl bg-black border border-zinc-800 flex items-center justify-center">
-              <div className="text-center">
-                <p className="text-3xl font-black text-yellow-400">
-                  BTC LIVE CHART
-                </p>
-                <p className="text-zinc-500 mt-4 text-lg">
-                  TradingView Widget Integration Area
-                </p>
-              </div>
-            </div>
+            <div id="tradingview-btc" className="h-[400px] rounded-3xl bg-black border border-zinc-800 overflow-hidden" />
 
           </div>
 
